@@ -120,6 +120,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         let product=normalize(r[3]);product=({MODULE:'Module',MODULES:'Module',INVERTER:'Inverter'})[product]||product||'Unspecified';
         const sig=JSON.stringify([date,normalize(r[2]),product,normalize(r[4]),paise,rawSeller,r[6],r[7],r[8]]);
         if(seen.has(sig)){duplicates++;continue}seen.add(sig);
+        if(/^B\s*&\s*[QOS]$/i.test(product))product='B&S';
         const p=person(rawSeller),key=JSON.stringify([date,p,product]);
         if(!group.has(key))group.set(key,[period,p,product,0,0,0,date]);const row=group.get(key);
         row[3]+=paise??0;row[4]++;row[5]+=Number(paise===null);

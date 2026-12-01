@@ -1,6 +1,10 @@
 'use strict';
 const data=[], el=id=>document.getElementById(id),nf=new Intl.NumberFormat('en-IN'),rf=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),rupees=x=>'₹'+rf.format(x/100),fmt=x=>x>=1e9?'₹'+(x/1e9).toFixed(2)+' Cr':x>=1e7?'₹'+(x/1e7).toFixed(2)+' L':rupees(x),mo=m=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}),months=[];
 const sum=(rs,k=3)=>rs.reduce((a,r)=>a+r[k],0);
+const canonicalProduct=v=>/^B\s*&\s*[QOS]$/i.test(String(v).trim())?'B&S':v;
+function normalizeProducts(rows){return rows.map(r=>{const x=r.slice();x[2]=canonicalProduct(x[2]);return x})}
+function productOrder(values){const order=['Module','Inverter','B&S'];return [...values].sort((a,b)=>(order.includes(a)?order.indexOf(a):99)-(order.includes(b)?order.indexOf(b):99)||a.localeCompare(b))}
+
 function group(rs,k){let g=new Map();rs.forEach(r=>g.set(r[k],(g.get(r[k])||0)+r[3]));return [...g].sort((a,b)=>b[1]-a[1])}
 function put(id,str){el(id).textContent=str}
 function draw(){const m=el('month').value,p=el('product').value,who=el('person').value;const day=el('day').value;const sel=data.filter(r=>(!day||day===r[6])&&(!m||m===r[0])&&(!p||p===r[2])&&(!who||who===r[1]));
@@ -23,10 +27,10 @@ function updateDays(){
 function show(b){
  const sync=b.cloudSync;
  put('cloudStatus',sync ? 'OneDrive '+(sync.ok?'checked':'refresh failed')+' · '+new Date(sync.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST' : 'First OneDrive sync pending');
- book=b;data.length=0;b.result.forEach(r=>data.push(r));months.splice(0,months.length,...[...new Set(data.map(r=>r[0]))].sort());
+ book=b;data.length=0;normalizeProducts(b.result).forEach(r=>data.push(r));months.splice(0,months.length,...[...new Set(data.map(r=>r[0]))].sort());
  setSelect('month',months,'All months',mo);updateDays();
  setSelect('person',[...new Set(data.map(r=>r[1]))].sort(),'All salespeople');
- setSelect('product',[...new Set(data.map(r=>r[2]))].sort(),'All products');
+ setSelect('product',productOrder(new Set(data.map(r=>r[2]))),'All products');
  put('coverage','Invoice sales · '+dateLabel(b.first)+' – '+dateLabel(b.last));
  renderDispatch(b);renderRegions(b.regions||{});renderCustomers(b);draw();el('dashboard').hidden=false;el('login').hidden=true;document.body.classList.add('signed-in');activatePage(activePage,false);
 }
@@ -59,7 +63,7 @@ function renderCustomers(b){
  ...['AP','UP'].map(code=>({code,label:code,report:b.regions?.[code]?.report,ok:b.regions?.[code]?.ok!==false}))];
  const ready=sources.filter(s=>Array.isArray(s.report?.customerPurchases));
  const selectedSource=el('customerSource').value||'MAIN',selected=ready.find(s=>s.code===selectedSource);
- const rows=selected?.report.customerPurchases||[];
+ const rows=normalizeProducts(selected?.report.customerPurchases||[]);
 
  const master=new Map((b.customerMaster||[]).map(r=>[companyKey(r[0]),r]));
  const companies=new Map([...master].filter(([k,r])=>selectedSource==='MAIN'?r[1]==='Karnataka'||!['Andhra Pradesh','Uttar Pradesh'].includes(r[1]):r[1]===(selectedSource==='AP'?'Andhra Pradesh':'Uttar Pradesh')).map(([k,r])=>[k,{name:r[0],state:r[1],owner:r[2],rows:[],master:true}]));
@@ -72,7 +76,7 @@ function renderCustomers(b){
  const periods=sorted([currentMonth(),...(selected?.report.result||[]).map(r=>r[0])]).reverse();
  setSelect('customerMonth',periods,'All recorded months',mo);
  setSelect('customerState',sorted([...companies.values()].map(c=>c.state)),'All states');
- setSelect('customerMaterial',sorted(rows.map(r=>r[2])),'All purchased materials');
+ setSelect('customerMaterial',productOrder(new Set(rows.map(r=>r[2]))),'All purchased materials');
  setSelect('customerPerson',sorted([...rows.map(r=>r[3]),...[...companies.values()].map(c=>c.owner).filter(Boolean)]),'All salespeople');
  const coverage=selected?selected.label+' '+dateLabel(selected.report.first)+' – '+dateLabel(selected.report.last)+(selected.ok?'':' (last saved)'):'';
  put('customerCoverage',(master.size?nf.format(master.size)+' master companies. ':'Customer master not imported. ')+(coverage||'Purchase details pending first sync.')+' Exact normalized name matches; dates reflect invoice records, not physical dispatch. Missing sources: '+(sources.filter(s=>!ready.includes(s)).map(s=>s.label).join(', ')||'none')+'.');
@@ -165,45 +169,59 @@ function renderRegions(regions){
  }
 }
 function renderDispatch(b){
- const panel=el('dispatchPanel'),monthlyPanel=el('monthlyPanel');
- const oldMonth=panel.querySelector('select')?.value,oldMonthly=monthlyPanel.querySelector('select')?.value;
- const history=new Map((b.dailyHistory||[]).map(d=>[d.day,d]));if(b.dispatch)history.set(b.dispatch.day,b.dispatch);
- const monthly=new Map((b.monthlyDispatches||[]).map(d=>[d.period,d]));
- const monthOptions=[...new Set([currentMonth(),...b.result.map(r=>r[0]),...[...history.keys()].map(d=>d.slice(0,7)),...monthly.keys()])].sort().reverse();
- function picker(parent,old){const controls=node('div',null,parent,'report-controls'),label=node('label','Month',controls),sel=node('select',null,label);for(const m of monthOptions)sel.add(new Option(mo(m),m));sel.value=monthOptions.includes(old)?old:([...new Set([...history.keys()].map(d=>d.slice(0,7)).concat([...monthly.keys()]))].sort().at(-1)||monthOptions[0]);return [controls,sel]}
- function aggregate(ds){const map=new Map();for(const d of ds)for(const [,name,n,v] of d.list){const r=map.get(name)||[0,0];r[0]+=n;r[1]+=v;map.set(name,r)}return [...map].map(([name,[n,v]])=>[name,n,v]).sort((a,b)=>b[1]-a[1])}
- function title(parent,heading,desc){parent.replaceChildren();node('h2',heading,parent);node('p',desc,parent,'sub')}
- title(panel,'Daily dispatch history','Confirmed daily dispatch summaries · KA / AP / UP combined. Missing days are not assumed to be zero.');
- const [controls,sel]=picker(panel,oldMonth),label=node('label','Salesperson',controls),personSel=node('select',null,label);personSel.add(new Option('All salespeople',''));const people=[...new Set([...history.values()].flatMap(d=>d.list.map(r=>r[1])))].sort();people.forEach(p=>personSel.add(new Option(p,p)));
- const dayLabel=node('label','Selected day',controls),daySel=node('select',null,dayLabel);
- const body=node('div',null,panel);
- function renderDaily(reset=false){
-   const m=sel.value,today=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date()),end=m===today.slice(0,7)?Number(today.slice(-2)):m>today.slice(0,7)?0:new Date(Number(m.slice(0,4)),Number(m.slice(5)),0).getDate();
-   const days=Array.from({length:end},(_,i)=>m+'-'+String(i+1).padStart(2,'0')),selected=daySel.value;
-   daySel.replaceChildren(new Option('Entire month',''));days.slice().reverse().forEach(d=>daySel.add(new Option(dateLabel(d),d)));if(!reset&&days.includes(selected))daySel.value=selected;
-   const person=personSel.value,visible=daySel.value?[daySel.value]:days,recorded=visible.filter(d=>history.has(d)),stats=visible.map(d=>{const summary=history.get(d);const entries=summary?.list.filter(r=>!person||r[1]===person)||[];return {day:d,known:Boolean(summary&&(!person||entries.length)),n:entries.reduce((a,r)=>a+r[2],0),v:entries.reduce((a,r)=>a+r[3],0)}});
-   body.replaceChildren();node('div',nf.format(stats.reduce((a,d)=>a+d.n,0))+' confirmed dispatches',body,'dispatch-totals');node('p',recorded.length+' of '+visible.length+' days have dispatch summaries.',body,'report-note');
-   bars(body,stats.filter(d=>d.known).map(d=>[dateLabel(d.day),d.n]));
-   const rows=stats.map(d=>[dateLabel(d.day),d.known?nf.format(d.n):'Not recorded',d.known?rupees(d.v):'—']);
-   makeTable(body,['Date','Dispatch count','Dispatch value'],rows);
-   if(!person){node('h3','Day-by-day dispatch counts by salesperson',body);makeTable(body,['Date',...people,'Total'],visible.map(day=>{const d=history.get(day);return [dateLabel(day),...people.map(p=>{const matching=d?.list.filter(r=>r[1]===p);return matching?.length?nf.format(matching.reduce((a,r)=>a+r[2],0)):'—'}),d?nf.format(d.stated[0]):'Not recorded']}))}
-   node('h3','Salesperson breakdown',body);
-   const selectedReports=recorded.map(d=>history.get(d)),sales=aggregate(selectedReports).filter(r=>!person||r[0]===person);
-   bars(body,sales.map(r=>[r[0],r[1]]));makeTable(body,['Salesperson','Confirmed dispatches','Value'],sales.map(r=>[r[0],nf.format(r[1]),rupees(r[2])]));
-   node('h3','Historical invoice activity (not dispatch counts)',body);const invoiceRows=visible.map(d=>[dateLabel(d),sum(b.result.filter(r=>r[6]===d&&(!person||r[1]===person)),4)]);
-   bars(body,invoiceRows.filter(r=>r[1]>0));makeTable(body,['Invoice date','Recorded invoice rows'],invoiceRows.map(r=>[r[0],nf.format(r[1])]));
+ const sources={MAIN:{label:'Main / Karnataka invoice workbook',report:b},AP:{label:'Andhra Pradesh',report:b.regions?.AP?.report},UP:{label:'Uttar Pradesh',report:b.regions?.UP?.report}};
+ const today=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date());
+ const allMonths=report=>[...new Set([today.slice(0,7),...(report?.result||[]).map(r=>r[0])])].sort().reverse();
+ function init(parent,isMonthly){
+   const prev={};for(const e of parent.querySelectorAll('select[data-field]'))prev[e.dataset.field]=e.value;
+   parent.replaceChildren();node('h2',isMonthly?'Monthly dispatch by assigned salesperson':'Daily dispatch by assigned salesperson',parent);
+   node('p','Invoice-based dispatch count: one recorded invoice row credited to its assigned salesperson, after the existing exact-row duplicate removal. Not an independently verified shipment count. Workbooks are kept separate to avoid double counting.',parent,'sub');
+   const controls=node('div',null,parent,'report-controls');
+   function select(label,field){const l=node('label',label,controls),e=node('select',null,l);e.dataset.field=field;return e}
+   const source=select('Source','source'),month=select('Month','month'),person=select('Salesperson','person'),day=isMonthly?null:select('Date','day');
+   for(const [key,v] of Object.entries(sources))source.add(new Option(v.label,key));source.value=prev.source in sources?prev.source:'MAIN';
+   const body=node('div',null,parent);
+   function options(reset=false){
+     const r=sources[source.value].report,ms=allMonths(r),old=reset?'':month.value||prev.month;
+     month.replaceChildren();ms.forEach(m=>month.add(new Option(mo(m),m)));
+     month.value=ms.includes(old)?old:r?.last?.slice(0,7)||ms[0];
+     const people=[...new Set((r?.result||[]).map(x=>x[1]))].sort(),oldP=reset?'':person.value||prev.person;
+     person.replaceChildren(new Option('All salespeople',''));people.forEach(p=>person.add(new Option(p,p)));if(people.includes(oldP))person.value=oldP;
+     if(day)days(false);draw();
+   }
+   function dates(){const m=month.value,max=m===today.slice(0,7)?Number(today.slice(-2)):m>today.slice(0,7)?0:new Date(+m.slice(0,4),+m.slice(5),0).getDate();return Array.from({length:max},(_,i)=>m+'-'+String(i+1).padStart(2,'0'))}
+   function days(reset){if(!day)return;const old=reset?'':day.value||prev.day;const ds=dates();day.replaceChildren(new Option('Entire month',''));ds.slice().reverse().forEach(d=>day.add(new Option(dateLabel(d),d)));if(ds.includes(old))day.value=old}
+   function ranks(rows){const map=new Map();for(const r of rows){const t=map.get(r[1])||[0,0];t[0]+=r[4];t[1]+=r[3];map.set(r[1],t)}return [...map].map(([p,[n,v]])=>[p,n,v]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))}
+   function draw(){
+     body.replaceChildren();const report=sources[source.value].report;
+     if(!report){node('p','Source not available. Configure the regional OneDrive link and sync the workbook.',body,'report-note');return}
+     const m=month.value,p=person.value,ds=day?.value?[day.value]:dates(),rows=report.result.filter(r=>r[0]===m&&(!p||r[1]===p)&&(!day?.value||r[6]===day.value));
+     const recorded=report.result.filter(r=>r[0]===m);
+     const total=sum(rows,4),assigned=sum(rows.filter(r=>r[1]!=='Unassigned'),4),unassigned=total-assigned;
+     const cards=node('div',null,body,'cards');
+     for(const [label,n] of [['Total invoice-based dispatches',total],['Assigned to salespeople',assigned],['Unassigned',unassigned]]){const card=node('section',null,cards,'metric');node('h2',label,card);node('div',nf.format(n),card,'value')}
+     node('p','Invoice data through '+dateLabel(report.last)+'. Blank salesperson entries remain unassigned. Dates without invoice entries are shown as no recorded rows.',body,'report-note');
+     const sales=ranks(rows);
+     node('h3','Salesperson dispatch ranking',body);bars(body,sales.map(r=>[r[0],r[1]]));makeTable(body,['Salesperson','Invoice-based dispatches','Recorded invoice value'],sales.map(r=>[r[0],nf.format(r[1]),rupees(r[2])]));
+     if(!isMonthly){
+       node('h3','Daily dispatch counts',body);const stats=ds.map(d=>{const rs=rows.filter(r=>r[6]===d);return [d,sum(rs,4),sum(rs),rs.length]});
+       bars(body,stats.filter(r=>r[3]).map(r=>[dateLabel(r[0]),r[1]]));makeTable(body,['Date','Invoice-based dispatches','Invoice value'],stats.map(r=>[dateLabel(r[0]),r[3]?nf.format(r[1]):'No recorded rows',r[3]?rupees(r[2]):'—']));
+       if(!p){const people=[...new Set(recorded.map(r=>r[1]))].sort();node('h3','Daily salesperson matrix',body);makeTable(body,['Date',...people,'Total'],ds.map(d=>{const rs=rows.filter(r=>r[6]===d);return [dateLabel(d),...people.map(p=>rs.length?nf.format(sum(rs.filter(r=>r[1]===p),4)):'—'),rs.length?nf.format(sum(rs,4)):'—']}))}
+     }else{
+       node('h3','Month-by-month dispatch comparison',body);
+       const stats=allMonths(report).map(m=>[mo(m),sum(report.result.filter(r=>r[0]===m&&(!p||r[1]===p)),4)]);bars(body,stats.slice().reverse());makeTable(body,['Month','Invoice-based dispatches'],stats.map(r=>[r[0],nf.format(r[1])]));
+       node('p','Total through '+dateLabel(report.last)+': '+nf.format(sum(report.result.filter(r=>!p||r[1]===p),4))+' invoice-based dispatches.',body,'report-note');
+     }
+     if(source.value==='MAIN'){
+       const history=new Map((report.dailyHistory||[]).map(d=>[d.day,d]));if(report.dispatch)history.set(report.dispatch.day,report.dispatch);
+       const official=(report.monthlyDispatches||[]).find(d=>d.period===m);
+       const summaries=isMonthly?(official?[{label:mo(m),list:official.list}]:[...history.values()].filter(d=>d.day.startsWith(m)).map(d=>({label:dateLabel(d.day),list:d.list.map(r=>r.slice(1))}))):[...history.values()].filter(d=>ds.includes(d.day)).map(d=>({label:dateLabel(d.day),list:d.list.map(r=>r.slice(1))}));
+       if(summaries.length){node('h3','Reference: combined KA / AP / UP dispatch summary',body);node('p','Separate manually recorded summary; not added to the invoice-based counts above.',body,'report-note');makeTable(body,['Period','Recorded dispatch count','Dispatch value'],summaries.map(d=>{const list=d.list.filter(r=>!p||r[0]===p);return [d.label,nf.format(list.reduce((a,r)=>a+r[1],0)),rupees(list.reduce((a,r)=>a+r[2],0))]}))}
+     }
+   }
+   source.onchange=()=>options(true);month.onchange=()=>{days(true);draw()};person.onchange=draw;if(day)day.onchange=draw;options();
  }
- sel.onchange=()=>renderDaily(true);personSel.onchange=()=>renderDaily();daySel.onchange=()=>renderDaily();renderDaily();
- title(monthlyPanel,'Monthly dispatch performance','Official monthly totals take priority; otherwise totals only include recorded daily summaries.');
- const [,ms]=picker(monthlyPanel,oldMonthly),mb=node('div',null,monthlyPanel);
- function drawMonthly(){mb.replaceChildren();const m=ms.value,official=monthly.get(m),ds=[...history.values()].filter(d=>d.day.startsWith(m)),rows=official?official.list:aggregate(ds);
- const n=official?official.stated[0]:rows.reduce((a,r)=>a+r[1],0);
- node('div',nf.format(n)+' '+(official?'reported monthly dispatches':'confirmed dispatches from recorded days'),mb,'dispatch-totals');
- node('p',official?'Official monthly summary from workbook.':ds.length?ds.length+' recorded daily summaries; month total may be incomplete.':'No confirmed dispatch records for this month.',mb,'report-note');
- bars(mb,rows.slice().sort((a,b)=>b[1]-a[1]).map(r=>[r[0],r[1]]));makeTable(mb,['Salesperson','Dispatch count','Dispatch value'],rows.slice().sort((a,b)=>b[1]-a[1]).map(r=>[r[0],nf.format(r[1]),rupees(r[2])]));
- node('h3','Month-by-month comparison',mb);const compare=monthOptions.filter(m=>monthly.has(m)||[...history.keys()].some(d=>d.startsWith(m))).map(m=>{const d=monthly.get(m);return [mo(m)+(d?' · official':' · partial'),d?d.stated[0]:[...history.values()].filter(x=>x.day.startsWith(m)).reduce((a,x)=>a+x.stated[0],0)]});bars(mb,compare);node('p','Total across available months: '+nf.format(compare.reduce((a,r)=>a+r[1],0))+' confirmed dispatches (official totals or recorded days, without adding both).',mb,'report-note');
- }
- ms.onchange=drawMonthly;drawMonthly();
+ init(el('dispatchPanel'),false);init(el('monthlyPanel'),true);
 }
 async function api(method='GET',b){
  const response=await fetch('/api/report',{method,cache:'no-store',headers:{Authorization:'Bearer '+password,...(b?{'Content-Type':'application/json','X-Publisher-Key':el('publisherKey').value}:{})},body:b?JSON.stringify(b):undefined});
