@@ -59,20 +59,25 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
     return Math.round((n+Number.EPSILON)*100);
   }
   const group=new Map(),seen=new Set();let first='',last='',total=0,count=0,missing=0,duplicates=0,dispatch=null;
-  const monthlyDispatches=new Map(),customerPurchases=new Map();
+  const monthlyDispatches=new Map(),customerPurchases=new Map(),dailyDispatches=new Map();
   for(const sheet of sheets){
     const name=sheet.getAttribute('name').trim(), match=name.match(/^([a-z]+)\s*[-_ ]\s*(20\d{2})$/i);
     const month=match?names.indexOf(match[1].slice(0,3).toLowerCase())+1:0;
     const isDispatch=/^DAILY\s+DISPATCH/i.test(name);if(!month&&!isDispatch)continue;
     const record=rows(await xml(links.get(sheet.getAttribute('r:id'))));
     if(isDispatch){
-      const list=[];let stated=null;
+      let list=[];
       for(const r of record){
-        if(normalize(r[3])==='TOTAL'&&list.length){stated=[Number(r[4]),amount(r[5])];break}
+        if(normalize(r[3])==='TOTAL'&&list.length){
+          const stated=[Number(r[4]),amount(r[5])];
+          if(list.every(x=>x[0]===list[0][0]&&Number.isSafeInteger(x[2])&&x[2]>=0&&x[3]!==null)&&list.reduce((a,x)=>a+x[2],0)===stated[0]&&list.reduce((a,x)=>a+x[3],0)===stated[1]){
+            const d={day:list[0][0],list,stated};dailyDispatches.set(d.day,d);
+          }
+          list=[];continue;
+        }
         if(!r[2]||!/^\d+$/.test(r[1]||'')||!r[3])continue;
         const [d,m,y]=dateParts(r[2]);list.push([y+'-'+pad(m)+'-'+pad(d),person(r[3]),Number(r[4]),amount(r[5])]);
       }
-      if(stated&&list.every(r=>r[0]===list[0][0]&&Number.isInteger(r[2])&&r[3]!==null)&&list.reduce((a,r)=>a+r[2],0)===stated[0]&&list.reduce((a,r)=>a+r[3],0)===stated[1])dispatch={day:list[0][0],list,stated};
       for(let i=0;i<record.length;i++){
         const header=record[i];
         for(let c=0;c<header.length;c++){
@@ -112,11 +117,11 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         if(!group.has(key))group.set(key,[period,p,product,0,0,0,date]);const row=group.get(key);
         row[3]+=paise??0;row[4]++;row[5]+=Number(paise===null);
         if(paise>0&&normalize(r[2])){
-          const company=normalize(r[2]),variant=normalize(r[7]);
+          const company=normalize(r[2]),variant=[r[6],r[7]].map(normalize).find(x=>['DCR','NON DCR','NON-DCR'].includes(x))||'';
           const material=product==='Module'&&['DCR','NON DCR','NON-DCR'].includes(variant)?'Module · '+(variant==='DCR'?'DCR':'Non-DCR'):product;
           const ck=JSON.stringify([period,company,material,p]);
-          if(!customerPurchases.has(ck))customerPurchases.set(ck,[period,company,material,p,date,0]);
-          const purchase=customerPurchases.get(ck);if(date>purchase[4])purchase[4]=date;purchase[5]++;
+          if(!customerPurchases.has(ck))customerPurchases.set(ck,[period,company,material,p,date,0,0]);
+          const purchase=customerPurchases.get(ck);if(date>purchase[4])purchase[4]=date;purchase[5]++;purchase[6]+=paise;
         }
         total+=paise??0;count++;missing+=Number(paise===null);
         if(!first||date<first)first=date;if(date>last)last=date;
@@ -125,7 +130,8 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
   }
   const result=[...group.values()];
   if(!result.length||result.reduce((a,r)=>a+r[3],0)!==total||result.reduce((a,r)=>a+r[4],0)!==count||result.reduce((a,r)=>a+r[5],0)!==missing)throw Error('The invoice rows did not reconcile.');
-  return {result,first,last,dispatch,customerPurchases:[...customerPurchases.values()],monthlyDispatches:[...monthlyDispatches.values()].sort((a,b)=>a.period.localeCompare(b.period)),duplicates,filename:file.name};
+  const dailyHistory=[...dailyDispatches.values()].sort((a,b)=>a.day.localeCompare(b.day));dispatch=dailyHistory.at(-1)||null;
+  return {result,first,last,dispatch,dailyHistory,customerPurchases:[...customerPurchases.values()],monthlyDispatches:[...monthlyDispatches.values()].sort((a,b)=>a.period.localeCompare(b.period)),duplicates,filename:file.name};
 }
 
 if (typeof module !== 'undefined') module.exports = readSalesWorkbook;
