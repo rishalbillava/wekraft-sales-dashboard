@@ -59,6 +59,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
     return Math.round((n+Number.EPSILON)*100);
   }
   const group=new Map(),seen=new Set();let first='',last='',total=0,count=0,missing=0,duplicates=0,dispatch=null;
+  const monthlyDispatches=new Map();
   for(const sheet of sheets){
     const name=sheet.getAttribute('name').trim(), match=name.match(/^([a-z]+)\s*[-_ ]\s*(20\d{2})$/i);
     const month=match?names.indexOf(match[1].slice(0,3).toLowerCase())+1:0;
@@ -72,6 +73,26 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         const [d,m,y]=dateParts(r[2]);list.push([y+'-'+pad(m)+'-'+pad(d),person(r[3]),Number(r[4]),amount(r[5])]);
       }
       if(stated&&list.every(r=>r[0]===list[0][0]&&Number.isInteger(r[2])&&r[3]!==null)&&list.reduce((a,r)=>a+r[2],0)===stated[0]&&list.reduce((a,r)=>a+r[3],0)===stated[1])dispatch={day:list[0][0],list,stated};
+      for(let i=0;i<record.length;i++){
+        const header=record[i];
+        for(let c=0;c<header.length;c++){
+          const match=normalize(header[c]).match(/^SALES?\s*PERSON\s*[- ]?\s*([A-Z]+)\s*[-_ ]\s*(20\d{2})$/);
+          if(!match||normalize(header[c+1])!=='DISPATCH NO'||normalize(header[c+2])!=='AMOUNT')continue;
+          const month=names.indexOf(match[1].slice(0,3).toLowerCase())+1;
+          if(!month)continue;
+          const period=match[2]+'-'+pad(month), list=[];let stated=null,invalid=false;
+          for(const r of record.slice(i+1)){
+            const label=normalize(r[c]);
+            if(!label){if(list.length)break;continue}
+            if(label==='TOTAL'){stated=[Number(r[c+1]),amount(r[c+2])];break}
+            if(!/^\d+$/.test(String(r[c-1]??''))||r[c+1]==null||r[c+2]==null){invalid=true;break}
+            const n=Number(r[c+1]),v=amount(r[c+2]),p=person(label);
+            if(!Number.isSafeInteger(n)||n<0||v===null||list.some(x=>x[0]===p)){invalid=true;break}
+            list.push([p,n,v]);
+          }
+          if(!invalid&&list.length&&stated&&list.reduce((a,r)=>a+r[1],0)===stated[0]&&list.reduce((a,r)=>a+r[2],0)===stated[1])monthlyDispatches.set(period,{period,list,stated});
+        }
+      }
       continue;
     }
     const header=record.findIndex(r=>normalize(r[1])==='DATE'&&normalize(r[5])==='INVOICE VALUE');
@@ -97,7 +118,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
   }
   const result=[...group.values()];
   if(!result.length||result.reduce((a,r)=>a+r[3],0)!==total||result.reduce((a,r)=>a+r[4],0)!==count||result.reduce((a,r)=>a+r[5],0)!==missing)throw Error('The invoice rows did not reconcile.');
-  return {result,first,last,dispatch,duplicates,filename:file.name};
+  return {result,first,last,dispatch,monthlyDispatches:[...monthlyDispatches.values()].sort((a,b)=>a.period.localeCompare(b.period)),duplicates,filename:file.name};
 }
 
 if (typeof module !== 'undefined') module.exports = readSalesWorkbook;
