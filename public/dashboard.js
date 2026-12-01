@@ -28,12 +28,36 @@ function show(b){
  setSelect('person',[...new Set(data.map(r=>r[1]))].sort(),'All salespeople');
  setSelect('product',[...new Set(data.map(r=>r[2]))].sort(),'All products');
  put('coverage','Invoice sales · '+dateLabel(b.first)+' – '+dateLabel(b.last));
- const dispatch=el('dispatchPanel');dispatch.replaceChildren();
- if(b.dispatch){const d=b.dispatch,h=document.createElement('h2');h.textContent='Daily dispatches · '+dateLabel(d.day);dispatch.append(h);
- const t=document.createElement('p');t.textContent=rupees(d.stated[1])+' across '+d.stated[0]+' dispatches · KA, AP and UP';dispatch.append(t);
- const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Salesperson breakdown';details.append(summary);
- d.list.slice().sort((a,b)=>b[3]-a[3]).forEach(r=>{const row=document.createElement('p');row.textContent=r[1]+' · '+r[2]+' dispatches · '+rupees(r[3]);details.append(row)});dispatch.append(details)}
- dispatch.hidden=!b.dispatch;draw();el('dashboard').hidden=false;el('login').hidden=true;
+ renderDispatch(b);draw();el('dashboard').hidden=false;el('login').hidden=true;
+}
+function renderDispatch(b){
+ const panel=el('dispatchPanel'),previous=panel.querySelector('select')?.value;panel.replaceChildren();
+ const title=document.createElement('h2');title.textContent='Dispatches by salesperson';panel.append(title);
+ const sub=document.createElement('p');sub.className='sub';sub.textContent='Combined Karnataka, Andhra Pradesh and Uttar Pradesh. Independent of invoice filters.';panel.append(sub);
+ const reports=[];
+ if(b.dispatch)reports.push({key:'daily',label:'Daily · '+dateLabel(b.dispatch.day),list:b.dispatch.list.map(r=>r.slice(1)),stated:b.dispatch.stated});
+ for(const d of (b.monthlyDispatches||[]).slice().reverse())reports.push({key:d.period,label:'Monthly · '+mo(d.period),list:d.list,stated:d.stated});
+ if(!reports.length){const p=document.createElement('p');p.textContent='No reconciled dispatch summary is available.';panel.append(p);return}
+ const label=document.createElement('label');label.textContent='Report period ';
+ const select=document.createElement('select');select.setAttribute('aria-label','Dispatch report period');
+ reports.forEach(r=>select.add(new Option(r.label,r.key)));if(reports.some(r=>r.key===previous))select.value=previous;
+ label.append(select);panel.append(label);
+ const body=document.createElement('div');panel.append(body);
+ function render(){
+   const report=reports.find(r=>r.key===select.value);body.replaceChildren();
+   const totals=document.createElement('p');totals.className='dispatch-totals';totals.textContent=nf.format(report.stated[0])+' dispatches · '+rupees(report.stated[1]);body.append(totals);
+   const table=document.createElement('table');table.className='dispatch-table';
+   const header=table.createTHead().insertRow();
+   ['Salesperson','Dispatches','Dispatch value'].forEach(v=>{const th=document.createElement('th');th.scope='col';th.textContent=v;header.append(th)});
+   const tbody=table.createTBody();
+   for(const [name,count,amount] of report.list.slice().sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))){
+     const row=tbody.insertRow();[name,nf.format(count),rupees(amount)].forEach(v=>row.insertCell().textContent=v);
+   }
+   const total=table.createTFoot().insertRow();['Total',nf.format(report.stated[0]),rupees(report.stated[1])].forEach(v=>total.insertCell().textContent=v);
+   body.append(table);
+ }
+ select.onchange=render;render();
+ if(!b.monthlyDispatches?.length){const p=document.createElement('p');p.className='small';p.textContent='Monthly dispatch reports appear after a successful sync of a workbook containing a reconciled monthly summary.';panel.append(p)}
 }
 async function api(method='GET',b){
  const response=await fetch('/api/report',{method,cache:'no-store',headers:{Authorization:'Bearer '+password,...(b?{'Content-Type':'application/json','X-Publisher-Key':el('publisherKey').value}:{})},body:b?JSON.stringify(b):undefined});
