@@ -1,4 +1,4 @@
-const {matches,redis,validate,save,baseline,key,redisURL,redisToken}=require('../lib/store');
+const {matches,redis,validate,save,baseline,key,redisURL,redisToken,decodeReport}=require('../lib/store');
 const masterKey=key+':customer-master';
 function validateMaster(rows){
  if(!Array.isArray(rows)||!rows.length||rows.length>25000)return false;
@@ -24,11 +24,11 @@ module.exports=async(req,res)=>{
         if(!redisURL||!redisToken){regions[region]={configured};continue}
         try{
           const [report,status]=await Promise.all([redis(['GET',key+':'+region]),redis(['GET','rakshith:onedrive:region:'+region])]);
-          regions[region]={...(status?JSON.parse(status):{}),configured,report:report?JSON.parse(report):null};
+          regions[region]={...(status?JSON.parse(status):{}),configured,report:report?decodeReport(report):null};
         }catch{regions[region]={configured,ok:false}}
       }
       const master=redisURL&&redisToken?await redis(['GET',masterKey]):null;
-      return res.status(200).json({...stored?JSON.parse(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions,customerMaster:master?JSON.parse(master):null});
+      return res.status(200).json({...stored?decodeReport(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions,customerMaster:master?JSON.parse(master):null});
     }
     if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Publisher key is missing or incorrect.'});
     if(!redisURL||!redisToken)return res.status(503).json({error:'Connect Upstash Redis to enable shared updates.'});

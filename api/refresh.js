@@ -11,5 +11,5 @@ module.exports=async(req,res)=>{
     await redis(['SET',statusKey,JSON.stringify({ok:true,at:new Date().toISOString()})]);
     return res.json(result)
   }
-  catch(e){if(e.message!=='Another refresh is running.')await redis(['SET',statusKey,JSON.stringify({ok:false,at:new Date().toISOString()})]).catch(()=>{});console.error('OneDrive refresh failed:',e.name);return res.status(503).json({error:/^(Another refresh|Connect OneDrive|Microsoft |OneDrive workbook|Set ONEDRIVE|The workbook is older)/.test(e.message)?e.message:'Refresh failed. Check workbook validation, Redis and Microsoft configuration. The previous report is retained.'})}
+  catch(e){if(e.message!=='Another refresh is running.')await redis(['SET',statusKey,JSON.stringify({ok:false,at:new Date().toISOString()})]).catch(()=>{});console.error('OneDrive refresh failed:',e.name);return res.status(503).json({error:/^(Another refresh|Another report update|Connect OneDrive|Microsoft |OneDrive workbook|Set ONEDRIVE|The workbook is older|Workbook validation failed|Workbook import failed|Report storage failed)/.test(e.message)?e.message:'Refresh failed. Check workbook validation, Redis and Microsoft configuration. The previous report is retained.'})}
 };

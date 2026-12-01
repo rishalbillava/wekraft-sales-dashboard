@@ -239,7 +239,7 @@ async function cloudAction(connect){
   const result=await response.json();if(!response.ok)throw Error(result.error);
   if(connect){location.assign(result.url);return}
   show(await api());status.textContent=(result.unchanged?'Already current':'Updated')+' through '+dateLabel(result.latest)+'.';
- }catch(e){status.textContent=e.message}finally{button.disabled=false}
+ }catch(e){status.textContent=e.message;try{show(await api())}catch{}}finally{button.disabled=false}
 }
 el('connectCloud').onclick=()=>cloudAction(true);
 el('syncCloud').onclick=()=>cloudAction(false);

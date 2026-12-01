@@ -69,14 +69,21 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
       let list=[];
       for(const r of record){
         if(normalize(r[3])==='TOTAL'&&list.length){
-          const stated=[Number(r[4]),amount(r[5])];
+          let stated;try{stated=[Number(r[4]),amount(r[5])]}catch{list=[];continue}
           if(list.every(x=>x[0]===list[0][0]&&Number.isSafeInteger(x[2])&&x[2]>=0&&x[3]!==null)&&list.reduce((a,x)=>a+x[2],0)===stated[0]&&list.reduce((a,x)=>a+x[3],0)===stated[1]){
             const d={day:list[0][0],list,stated};dailyDispatches.set(d.day,d);
           }
           list=[];continue;
         }
         if(!r[2]||!/^\d+$/.test(r[1]||'')||!r[3])continue;
-        const [d,m,y]=dateParts(r[2]);list.push([y+'-'+pad(m)+'-'+pad(d),person(r[3]),Number(r[4]),amount(r[5])]);
+        if(r[4]==null||r[5]==null)continue;
+        try{
+          const [d,m,y]=dateParts(r[2]),day=y+'-'+pad(m)+'-'+pad(d);
+          const check=new Date(day+'T00:00:00Z');
+          if(!Number.isFinite(check.getTime())||check.toISOString().slice(0,10)!==day)continue;
+          if(list.length&&list[0][0]!==day)list=[];
+          list.push([day,person(r[3]),Number(r[4]),amount(r[5])]);
+        }catch{list=[]}
       }
       for(let i=0;i<record.length;i++){
         const header=record[i];
@@ -89,9 +96,9 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
           for(const r of record.slice(i+1)){
             const label=normalize(r[c]);
             if(!label){if(list.length)break;continue}
-            if(label==='TOTAL'){stated=[Number(r[c+1]),amount(r[c+2])];break}
+            if(label==='TOTAL'){try{stated=[Number(r[c+1]),amount(r[c+2])]}catch{invalid=true}break}
             if(!/^\d+$/.test(String(r[c-1]??''))||r[c+1]==null||r[c+2]==null){invalid=true;break}
-            const n=Number(r[c+1]),v=amount(r[c+2]),p=person(label);
+            const n=Number(r[c+1]),p=person(label);let v;try{v=amount(r[c+2])}catch{invalid=true;break}
             if(!Number.isSafeInteger(n)||n<0||v===null||list.some(x=>x[0]===p)){invalid=true;break}
             list.push([p,n,v]);
           }
@@ -101,7 +108,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
       continue;
     }
     const header=record.findIndex(r=>normalize(r[1])==='DATE'&&normalize(r[5])==='INVOICE VALUE');
-    if(header<0)throw Error('Invoice header missing in '+name);
+    if(header<0){if(!record.some(r=>normalize(r[4])&&normalize(r[2])&&r[5]!=null))continue;throw Error('Invoice header missing in '+name);}
     const seller=record[header].findIndex(x=>/^SALES?\s*PERSON$/.test(normalize(x)));
     const period=match[2]+'-'+pad(month);
     for(const original of record.slice(header+1)){
