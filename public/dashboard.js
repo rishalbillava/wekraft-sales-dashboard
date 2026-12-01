@@ -28,7 +28,39 @@ function show(b){
  setSelect('person',[...new Set(data.map(r=>r[1]))].sort(),'All salespeople');
  setSelect('product',[...new Set(data.map(r=>r[2]))].sort(),'All products');
  put('coverage','Invoice sales · '+dateLabel(b.first)+' – '+dateLabel(b.last));
- renderDispatch(b);draw();el('dashboard').hidden=false;el('login').hidden=true;
+ renderDispatch(b);renderRegions(b.regions||{});draw();el('dashboard').hidden=false;el('login').hidden=true;
+}
+function renderRegions(regions){
+ for(const [code,name] of [['AP','Andhra Pradesh'],['UP','Uttar Pradesh']]){
+   const panel=el('region'+code),old=panel.querySelector('select')?.value;panel.replaceChildren();
+   const source=regions[code]||{},report=source.report;
+   function add(tag,value,parent=panel){const e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
+   add('h3',name);
+   if(!report){add('p',!source.configured?'Source not configured.':source.ok===false?'Refresh failed — check workbook format or access.':'Waiting for first successful sync.');continue}
+   add('p',(source.ok===false?'Refresh failed; showing last saved data. ':'')+'Invoice dates: '+dateLabel(report.first)+' – '+dateLabel(report.last));
+   const select=add('select','');select.setAttribute('aria-label',name+' report month');select.add(new Option('All months',''));
+   const periods=[...new Set(report.result.map(r=>r[0]))].sort().reverse();periods.forEach(m=>select.add(new Option(mo(m),m)));if(periods.includes(old))select.value=old;
+   const body=add('div','');
+   function drawRegion(){
+     body.replaceChildren();const m=select.value,rows=report.result.filter(r=>!m||r[0]===m);
+     add('h3',rupees(sum(rows)),body);add('p',nf.format(sum(rows,4))+' invoice rows',body);
+     const table=add('table','',body);table.className='dispatch-table';
+     const header=table.createTHead().insertRow();['Salesperson','Sales'].forEach(v=>{const th=document.createElement('th');th.scope='col';th.textContent=v;header.append(th)});
+     const tb=table.createTBody();for(const [p,v] of group(rows,1)){const tr=tb.insertRow();[p,rupees(v)].forEach(x=>tr.insertCell().textContent=x)}
+     const summaries=m?(report.monthlyDispatches||[]).filter(d=>d.period===m):[];
+     if(!m&&report.dispatch){const d=report.dispatch;summaries.push({period:'Daily · '+dateLabel(d.day),list:d.list.map(r=>r.slice(1)),stated:d.stated})}
+     if(!m)summaries.push(...(report.monthlyDispatches||[]));
+     for(const d of summaries){
+       add('h3',(/^\d{4}-\d{2}$/.test(d.period)?mo(d.period):d.period)+' dispatches',body);
+       add('p',nf.format(d.stated[0])+' dispatches · '+rupees(d.stated[1]),body);
+       const t=add('table','',body);t.className='dispatch-table';const h=t.createTHead().insertRow();
+       ['Salesperson','Dispatches','Value'].forEach(v=>{const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)});
+       const b=t.createTBody();for(const [p,n,v] of d.list.slice().sort((a,b)=>b[1]-a[1])){const tr=b.insertRow();[p,nf.format(n),rupees(v)].forEach(x=>tr.insertCell().textContent=x)}
+     }
+     if(!summaries.length)add('p','No validated dispatch summary for this selection. Invoice rows are not dispatch counts.',body);
+   }
+   select.onchange=drawRegion;drawRegion();
+ }
 }
 function renderDispatch(b){
  const panel=el('dispatchPanel'),previous=panel.querySelector('select')?.value;panel.replaceChildren();
