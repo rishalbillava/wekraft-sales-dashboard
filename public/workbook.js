@@ -59,7 +59,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
     return Math.round((n+Number.EPSILON)*100);
   }
   const group=new Map(),seen=new Set();let first='',last='',total=0,count=0,missing=0,duplicates=0,dispatch=null;
-  const monthlyDispatches=new Map();
+  const monthlyDispatches=new Map(),customerPurchases=new Map();
   for(const sheet of sheets){
     const name=sheet.getAttribute('name').trim(), match=name.match(/^([a-z]+)\s*[-_ ]\s*(20\d{2})$/i);
     const month=match?names.indexOf(match[1].slice(0,3).toLowerCase())+1:0;
@@ -111,6 +111,13 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         const p=person(rawSeller),key=JSON.stringify([date,p,product]);
         if(!group.has(key))group.set(key,[period,p,product,0,0,0,date]);const row=group.get(key);
         row[3]+=paise??0;row[4]++;row[5]+=Number(paise===null);
+        if(paise>0&&normalize(r[2])){
+          const company=normalize(r[2]),variant=normalize(r[7]);
+          const material=product==='Module'&&['DCR','NON DCR','NON-DCR'].includes(variant)?'Module · '+(variant==='DCR'?'DCR':'Non-DCR'):product;
+          const ck=JSON.stringify([period,company,material,p]);
+          if(!customerPurchases.has(ck))customerPurchases.set(ck,[period,company,material,p,date,0]);
+          const purchase=customerPurchases.get(ck);if(date>purchase[4])purchase[4]=date;purchase[5]++;
+        }
         total+=paise??0;count++;missing+=Number(paise===null);
         if(!first||date<first)first=date;if(date>last)last=date;
       }
@@ -118,7 +125,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
   }
   const result=[...group.values()];
   if(!result.length||result.reduce((a,r)=>a+r[3],0)!==total||result.reduce((a,r)=>a+r[4],0)!==count||result.reduce((a,r)=>a+r[5],0)!==missing)throw Error('The invoice rows did not reconcile.');
-  return {result,first,last,dispatch,monthlyDispatches:[...monthlyDispatches.values()].sort((a,b)=>a.period.localeCompare(b.period)),duplicates,filename:file.name};
+  return {result,first,last,dispatch,customerPurchases:[...customerPurchases.values()],monthlyDispatches:[...monthlyDispatches.values()].sort((a,b)=>a.period.localeCompare(b.period)),duplicates,filename:file.name};
 }
 
 if (typeof module !== 'undefined') module.exports = readSalesWorkbook;
