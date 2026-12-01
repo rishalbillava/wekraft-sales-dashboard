@@ -1,4 +1,14 @@
 const {matches,redis,validate,save,baseline,key,redisURL,redisToken}=require('../lib/store');
+const masterKey=key+':customer-master';
+function validateMaster(rows){
+ if(!Array.isArray(rows)||!rows.length||rows.length>25000)return false;
+ const seen=new Set();
+ for(const r of rows){
+  if(!Array.isArray(r)||r.length!==3||r.some((v,i)=>typeof v!=='string'||v.length>(i===0?500:150))||!r[0].trim()||!r[1].trim())return false;
+  const n=r[0].trim().replace(/\s+/g,' ').toUpperCase();if(seen.has(n))return false;seen.add(n);
+ }
+ return true;
+}
 module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
   if(!['GET','POST'].includes(req.method))return res.status(405).end();
@@ -17,11 +27,17 @@ module.exports=async(req,res)=>{
           regions[region]={...(status?JSON.parse(status):{}),configured,report:report?JSON.parse(report):null};
         }catch{regions[region]={configured,ok:false}}
       }
-      return res.status(200).json({...stored?JSON.parse(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions});
+      const master=redisURL&&redisToken?await redis(['GET',masterKey]):null;
+      return res.status(200).json({...stored?JSON.parse(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions,customerMaster:master?JSON.parse(master):null});
     }
     if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Publisher key is missing or incorrect.'});
     if(!redisURL||!redisToken)return res.status(503).json({error:'Connect Upstash Redis to enable shared updates.'});
     const book=typeof req.body==='string'?JSON.parse(req.body):req.body;
+    if(book&&Object.hasOwn(book,'customerMaster')){
+      if(!validateMaster(book.customerMaster))return res.status(422).json({error:'Invalid customer master. Use unique [company, state, assigned salesperson] rows.'});
+      await redis(['SET',masterKey,JSON.stringify(book.customerMaster)]);
+      return res.status(200).json({saved:true});
+    }
     if(!validate(book))return res.status(422).json({error:'Workbook dates or totals failed validation.'});
     const ok=await save(book);
     if(!ok)return res.status(409).json({error:'The shared report already has a newer invoice date.'});
