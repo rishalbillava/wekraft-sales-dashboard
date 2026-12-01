@@ -8,7 +8,16 @@ module.exports=async(req,res)=>{
     if(req.method==='GET'){
       const stored=redisURL&&redisToken?await redis(['GET',key]):null;
       const sync=redisURL&&redisToken?await redis(['GET','rakshith:onedrive:last-check']):null;
-      return res.status(200).json({...stored?JSON.parse(stored):baseline,cloudSync:sync?JSON.parse(sync):null});
+      const regions={};
+      for(const region of ['AP','UP']){
+        const configured=Boolean(process.env['ONEDRIVE_'+region+'_SHARE_URL']?.trim());
+        if(!redisURL||!redisToken){regions[region]={configured};continue}
+        try{
+          const [report,status]=await Promise.all([redis(['GET',key+':'+region]),redis(['GET','rakshith:onedrive:region:'+region])]);
+          regions[region]={...(status?JSON.parse(status):{}),configured,report:report?JSON.parse(report):null};
+        }catch{regions[region]={configured,ok:false}}
+      }
+      return res.status(200).json({...stored?JSON.parse(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions});
     }
     if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Publisher key is missing or incorrect.'});
     if(!redisURL||!redisToken)return res.status(503).json({error:'Connect Upstash Redis to enable shared updates.'});
