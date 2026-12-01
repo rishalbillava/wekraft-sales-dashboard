@@ -29,11 +29,24 @@ function show(b){
  setSelect('product',[...new Set(data.map(r=>r[2]))].sort(),'All products');
  put('coverage','Invoice sales · '+dateLabel(b.first)+' – '+dateLabel(b.last));
  const dispatch=el('dispatchPanel');dispatch.replaceChildren();
- if(b.dispatch){const d=b.dispatch,h=document.createElement('h2');h.textContent='Daily dispatches · '+dateLabel(d.day);dispatch.append(h);
- const t=document.createElement('p');t.textContent=rupees(d.stated[1])+' across '+d.stated[0]+' dispatches · KA, AP and UP';dispatch.append(t);
- const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Salesperson breakdown';details.append(summary);
- d.list.slice().sort((a,b)=>b[3]-a[3]).forEach(r=>{const row=document.createElement('p');row.textContent=r[1]+' · '+r[2]+' dispatches · '+rupees(r[3]);details.append(row)});dispatch.append(details)}
- dispatch.hidden=!b.dispatch;draw();el('dashboard').hidden=false;el('login').hidden=true;
+ const h=document.createElement('h2');h.textContent='Dispatch count by salesperson';dispatch.append(h);
+ const note=document.createElement('p');note.className='sub';dispatch.append(note);
+ if(b.dispatch){
+   const d=b.dispatch;
+   note.textContent='Daily dispatch summary · '+dateLabel(d.day)+' · Combined KA, AP and UP. Separate from invoice filters.';
+   const total=document.createElement('div');total.className='value';total.textContent=nf.format(d.stated[0])+' dispatches';dispatch.append(total);
+   const value=document.createElement('p');value.className='small';value.textContent='Total dispatch value: '+rupees(d.stated[1]);dispatch.append(value);
+   const grouped=new Map();for(const [,name,count,amount] of d.list){const row=grouped.get(name)||[0,0];row[0]+=count;row[1]+=amount;grouped.set(name,row)}
+   const people=[...grouped].sort((a,b)=>b[1][0]-a[1][0]||a[0].localeCompare(b[0]));
+   const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;margin-top:14px;font-variant-numeric:tabular-nums';
+   const head=table.createTHead().insertRow();
+   ['Salesperson','Dispatch count','Dispatch value'].forEach((label,i)=>{const c=document.createElement('th');c.scope='col';c.textContent=label;c.style.cssText='padding:10px 5px;background:#edf6f0;text-align:'+(i?'right':'left');head.append(c)});
+   const body=table.createTBody();
+   for(const [name,[count,amount]] of people){const row=body.insertRow();[name,nf.format(count),rupees(amount)].forEach((label,i)=>{const c=row.insertCell();c.textContent=label;c.style.cssText='padding:10px 5px;border-bottom:1px solid #e6eeea;text-align:'+(i?'right':'left')+(i===1?';font-weight:700':'')})}
+   dispatch.append(table);
+   if(d.day<b.last){const msg=document.createElement('p');msg.className='small';msg.textContent='Dispatch summary is older than the latest invoice date. Update the daily dispatch sheet and sync OneDrive for newer counts.';dispatch.append(msg)}
+ }else{note.textContent='No validated daily dispatch summary in the current workbook. Update the Daily Dispatch sheet and sync OneDrive.'}
+ dispatch.hidden=false;draw();el('dashboard').hidden=false;el('login').hidden=true;
 }
 async function api(method='GET',b){
  const response=await fetch('/api/report',{method,cache:'no-store',headers:{Authorization:'Bearer '+password,...(b?{'Content-Type':'application/json','X-Publisher-Key':el('publisherKey').value}:{})},body:b?JSON.stringify(b):undefined});
