@@ -32,7 +32,7 @@ function show(b){
 }
 let activePage='overview',customerPageIndex=0,customerDraw=()=>{};
 const titles={overview:'Sales overview',dispatch:'Daily dispatches',monthly:'Monthly dispatches',customers:'All companies',buyers:'Purchased this month',nonbuyers:'Not purchased this month',top:'Top purchasing companies',regions:'Regional sales reports',settings:'Data & synchronization'};
-const currentMonth=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date()).replace(/^(\d{2})\/(\d{4})$/,'$2-$1');
+const currentMonth=()=>new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date());
 function node(tag,value,parent,cls){const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;if(parent)parent.append(n);return n}
 function bars(parent,items,format=n=>nf.format(n)){
  const list=node('div',null,parent,'chart-bars'),max=Math.max(1,...items.map(x=>x[1]));
@@ -58,26 +58,23 @@ function renderCustomers(b){
  const sources=[{code:'MAIN',label:'Main',report:b,ok:b.cloudSync?.ok!==false},
  ...['AP','UP'].map(code=>({code,label:code,report:b.regions?.[code]?.report,ok:b.regions?.[code]?.ok!==false}))];
  const ready=sources.filter(s=>Array.isArray(s.report?.customerPurchases));
- const primary=ready.find(s=>s.code==='MAIN');
- // Use the primary source for a company if it contains the same month/material/person;
- // never add overlapping regional figures to that record.
- const rows=[],seenPurchases=new Set();
- for(const source of ready){for(const r of source.report.customerPurchases){const k=JSON.stringify([r[0],companyKey(r[1]),r[2],r[3]]);if(seenPurchases.has(k))continue;seenPurchases.add(k);rows.push(r)}}
+ const selectedSource=el('customerSource').value||'MAIN',selected=ready.find(s=>s.code===selectedSource);
+ const rows=selected?.report.customerPurchases||[];
 
  const master=new Map((b.customerMaster||[]).map(r=>[companyKey(r[0]),r]));
- const companies=new Map([...master].map(([k,r])=>[k,{name:r[0],state:r[1],owner:r[2],rows:[],master:true}]));
+ const companies=new Map([...master].filter(([k,r])=>selectedSource==='MAIN'?r[1]==='Karnataka'||!['Andhra Pradesh','Uttar Pradesh'].includes(r[1]):r[1]===(selectedSource==='AP'?'Andhra Pradesh':'Uttar Pradesh')).map(([k,r])=>[k,{name:r[0],state:r[1],owner:r[2],rows:[],master:true}]));
  for(const r of rows){
    const key=companyKey(r[1]);
-   if(!companies.has(key))companies.set(key,{name:r[1],state:'Unknown / not in master',owner:'',rows:[],master:false});
+   if(!companies.has(key)){const match=master.get(key);companies.set(key,{name:match?.[0]||r[1],state:match?.[1]||'Unknown / not in master',owner:match?.[2]||'',rows:[],master:Boolean(match)});}
    companies.get(key).rows.push(r);
  }
  const sorted=(arr)=>[...new Set(arr)].sort((a,b)=>a.localeCompare(b));
- const periods=sorted([currentMonth(),...ready.flatMap(s=>s.report.result.map(r=>r[0]))]).reverse();
+ const periods=sorted([currentMonth(),...(selected?.report.result||[]).map(r=>r[0])]).reverse();
  setSelect('customerMonth',periods,'All recorded months',mo);
  setSelect('customerState',sorted([...companies.values()].map(c=>c.state)),'All states');
  setSelect('customerMaterial',sorted(rows.map(r=>r[2])),'All purchased materials');
  setSelect('customerPerson',sorted([...rows.map(r=>r[3]),...[...companies.values()].map(c=>c.owner).filter(Boolean)]),'All salespeople');
- const coverage=ready.map(s=>s.label+' '+dateLabel(s.report.first)+' – '+dateLabel(s.report.last)+(s.ok?'':' (last saved)')).join(' · ');
+ const coverage=selected?selected.label+' '+dateLabel(selected.report.first)+' – '+dateLabel(selected.report.last)+(selected.ok?'':' (last saved)'):'';
  put('customerCoverage',(master.size?nf.format(master.size)+' master companies. ':'Customer master not imported. ')+(coverage||'Purchase details pending first sync.')+' Exact normalized name matches; dates reflect invoice records, not physical dispatch. Missing sources: '+(sources.filter(s=>!ready.includes(s)).map(s=>s.label).join(', ')||'none')+'.');
  function drawCustomers(){
    const m=el('customerMonth').value,state=el('customerState').value,status=el('customerStatus').value,material=el('customerMaterial').value,person=el('customerPerson').value,search=companyKey(el('customerSearch').value);
@@ -89,7 +86,7 @@ function renderCustomers(b){
    for(const c of companies.values()){
      const matched=c.rows.filter(r=>!m||r[0]===m);
      const required=c.state==='Karnataka'?['MAIN']:c.state==='Andhra Pradesh'?['AP']:c.state==='Uttar Pradesh'?['UP']:['MAIN','AP','UP'];
-     const classification=matched.length?'yes':c.master&&required.every(hasCoverage)?'no':'unknown';
+     const classification=matched.length?'yes':c.master&&required.includes(selectedSource)&&hasCoverage(selectedSource)?'no':'unknown';
      const materials=sorted(matched.map(r=>r[2]));
      const pairs=sorted(matched.map(r=>r[2]+' — '+r[3]));
      const history=c.rows.filter(r=>!m||r[0]<=m).slice().sort((a,b)=>b[4].localeCompare(a[4]));
@@ -104,7 +101,7 @@ function renderCustomers(b){
      bars(graph,entries.filter(e=>e.classification==='yes'&&e.hasValue).sort((a,b)=>b.value-a.value).slice(0,10).map(e=>[e.c.name,e.value]),rupees);
      node('h3','Top 10 companies by purchase invoice rows',graph);
      bars(graph,entries.filter(e=>e.classification==='yes').sort((a,b)=>b.freq-a.freq).slice(0,10).map(e=>[e.c.name,e.freq]));
-     node('p','Values are positive invoice records, not quantities or confirmed dispatch counts. Overlapping company/month/material/salesperson records are counted once, prioritizing the main source. Refresh all sources to update rankings.',graph,'report-note');
+     node('p','Values are positive invoice records, not quantities or confirmed dispatch counts. Only the selected workbook is used for rankings; regional figures are not combined.',graph,'report-note');
    }
    const counts={yes:0,no:0,unknown:0};entries.forEach(e=>counts[e.classification]++);
    put('customerCounts',nf.format(entries.length)+' companies · '+nf.format(counts.yes)+' purchased · '+nf.format(counts.no)+' no matched purchase · '+nf.format(counts.unknown)+' unknown');
@@ -124,6 +121,7 @@ function renderCustomers(b){
 for(const id of ['customerMonth','customerState','customerStatus','customerMaterial','customerPerson','customerSearch']){
  const e=el(id);e[id==='customerSearch'?'oninput':'onchange']=()=>{customerPageIndex=0;customerDraw()};
 }
+el('customerSource').onchange=()=>{customerPageIndex=0;if(book)renderCustomers(book)};
 el('customerPrev').onclick=()=>{customerPageIndex=Math.max(0,customerPageIndex-1);customerDraw()};
 el('customerNext').onclick=()=>{customerPageIndex++;customerDraw()};
 el('importMaster').onclick=()=>{if(!el('publisherKey').value){put('updateStatus','Enter publisher key first.');return}el('masterUpload').click()};
