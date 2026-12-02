@@ -124,12 +124,15 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         const p=person(rawSeller),key=JSON.stringify([date,p,product]);
         if(!group.has(key))group.set(key,[period,p,product,0,0,0,date]);const row=group.get(key);
         row[3]+=paise??0;row[4]++;row[5]+=Number(paise===null);
-        if(paise>0&&normalize(r[2])){
+        if(normalize(r[2])){
           const company=normalize(r[2]),variant=[r[6],r[7]].map(normalize).find(x=>['DCR','NON DCR','NON-DCR'].includes(x))||'';
           const material=product==='Module'&&['DCR','NON DCR','NON-DCR'].includes(variant)?'Module · '+(variant==='DCR'?'DCR':'Non-DCR'):product;
           const ck=JSON.stringify([period,company,material,p]);
-          if(!customerPurchases.has(ck))customerPurchases.set(ck,[period,company,material,p,date,0,0]);
-          const purchase=customerPurchases.get(ck);if(date>purchase[4])purchase[4]=date;purchase[5]++;purchase[6]+=paise;
+          if(!customerPurchases.has(ck))customerPurchases.set(ck,[period,company,material,p,date,0,0,0,0,0]);
+          const purchase=customerPurchases.get(ck);
+          if(paise>0){if(!purchase[5]||date>purchase[4])purchase[4]=date;purchase[5]++;purchase[6]+=paise;}
+          else if(!purchase[5]&&date>purchase[4])purchase[4]=date;
+          purchase[7]++;purchase[8]+=paise??0;purchase[9]+=Number(paise===null);
         }
         total+=paise??0;count++;missing+=Number(paise===null);
         if(!first||date<first)first=date;if(date>last)last=date;
