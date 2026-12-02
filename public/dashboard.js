@@ -32,10 +32,10 @@ function show(b){
  setSelect('person',[...new Set(data.map(r=>r[1]))].sort(),'All salespeople');
  setSelect('product',productOrder(new Set(data.map(r=>r[2]))),'All products');
  put('coverage','Invoice sales · '+dateLabel(b.first)+' – '+dateLabel(b.last));
- renderDispatch(b);renderRegions(b.regions||{});renderCustomers(b);renderOverall(b);draw();el('dashboard').hidden=false;el('login').hidden=true;document.body.classList.add('signed-in');activatePage(activePage,false);
+ renderDispatch(b);renderRegions(b.regions||{});renderCustomers(b);renderOverall(b);renderIntelligence(b);draw();el('dashboard').hidden=false;el('login').hidden=true;document.body.classList.add('signed-in');activatePage(activePage,false);
 }
-let activePage='overview',customerPageIndex=0,customerDraw=()=>{};
-const titles={overview:'Sales overview',overall:'All-region salesperson performance',dispatch:'Daily dispatches',monthly:'Monthly dispatches',customers:'All companies',buyers:'Purchased this month',nonbuyers:'Not purchased this month',top:'Top 20 companies',regions:'Regional sales reports',settings:'Data & synchronization'};
+let activePage='executive',customerPageIndex=0,customerDraw=()=>{};
+const titles={executive:'Executive command centre',targets:'Targets & leaderboard',followup:'Customer intelligence',growth:'Growth & smart insights',quality:'Data quality & reconciliation',employees:'Employee access',overview:'Sales overview',overall:'All-region salesperson performance',dispatch:'Daily dispatches',monthly:'Monthly dispatches',customers:'All companies',buyers:'Purchased this month',nonbuyers:'Not purchased this month',top:'Top 20 companies',regions:'Regional sales reports',settings:'Data & synchronization'};
 const currentMonth=()=>new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date());
 function node(tag,value,parent,cls){const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;if(parent)parent.append(n);return n}
 function bars(parent,items,format=n=>nf.format(n)){
@@ -45,10 +45,10 @@ function bars(parent,items,format=n=>nf.format(n)){
 }
 function makeTable(parent,headers,rows){const wrap=node('div',null,parent,'table-scroll'),table=node('table',null,wrap,'dispatch-table'),head=table.createTHead().insertRow();headers.forEach(x=>{const c=node('th',x,head);c.scope='col'});const body=table.createTBody();for(const r of rows){const tr=body.insertRow();r.forEach(x=>tr.insertCell().textContent=x)}return table}
 function activatePage(page,reset=true){
- activePage=page;const customer=['customers','buyers','nonbuyers','top'].includes(page),view=customer?'customers':page;
+ if(['settings','employees'].includes(page)&&book?.viewer&&!['admin','legacy'].includes(book.viewer.role))page='executive';activePage=page;const customer=['customers','buyers','nonbuyers','top'].includes(page),view=customer?'customers':page;
  for(const e of document.querySelectorAll('[data-view]'))e.hidden=e.dataset.view!==view;
  for(const e of document.querySelectorAll('[data-page]')){e.classList.toggle('active',e.dataset.page===page);if(e.dataset.page===page)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')}
- put('pageTitle',titles[page]);el('customerGraph').hidden=page!=='top';
+ put('pageTitle',titles[page]);if(page==='employees'&&book&&reset)renderEmployees(book);el('customerGraph').hidden=page!=='top';
  if(customer&&reset){
    el('customerStatus').value=page==='buyers'||page==='top'?'yes':page==='nonbuyers'?'no':'';
    if(page!=='customers')el('customerMonth').value=currentMonth();if(page==='top')el('customerSort').value='sales';
@@ -271,7 +271,7 @@ async function api(method='GET',b){
 async function shareFile(file){
  const parsed=await readSalesWorkbook(file);await api('POST',parsed);show(await api());put('updateStatus','Published through '+dateLabel(parsed.last)+' · '+file.name);
 }
-el('loginForm').onsubmit=async e=>{e.preventDefault();password=el('teamPassword').value;try{show(await api());el('teamPassword').value='';put('loginStatus','')}catch(e){put('loginStatus',e.message)}};
+el('loginForm').onsubmit=async e=>{e.preventDefault();try{const user=el('employeeUsername').value.trim(),secret=el('teamPassword').value;password=user?(await accessRequest({action:'login',username:user,password:secret},false)).token:secret;show(await api());el('teamPassword').value='';put('loginStatus','')}catch(e){password='';put('loginStatus',e.message)}};
 el('publish').onclick=async()=>{try{
  if(!el('publisherKey').value)throw Error('Enter your publisher key first.');
  if(!window.showOpenFilePicker){el('upload').click();return}
@@ -283,7 +283,7 @@ async function check(){
  if(!book||polling)return;polling=true;try{
  if(handle){const f=await handle.getFile(),stamp=f.lastModified+'-'+f.size;if(stamp!==lastStamp){await shareFile(f);lastStamp=stamp;return}}
  show(await api());put('syncStatus','Last checked '+new Date().toLocaleTimeString('en-IN'));
- }catch(e){put('syncStatus','Refresh failed · '+e.message)}finally{polling=false}
+ }catch(e){put('syncStatus','Refresh failed · '+e.message);if(/Sign in with your employee/.test(e.message)){password='';book=null;el('dashboard').hidden=true;el('login').hidden=false;document.body.classList.remove('signed-in');put('loginStatus','Session ended. Sign in again.')}}finally{polling=false}
 }
 el('refresh').onclick=check;setInterval(check,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 el('month').onchange=()=>{el('day').value='';updateDays();draw()};for(const id of ['day','product','person'])el(id).onchange=draw;
@@ -294,7 +294,7 @@ async function cloudAction(connect){
  const status=el('updateStatus'),button=el(connect?'connectCloud':'syncCloud');
  button.disabled=true;status.textContent=connect?'Opening Microsoft sign-in…':'Reading the OneDrive workbook…';
  try{
-  const response=await fetch(connect?'/api/onedrive':'/api/refresh',{method:'POST',headers:{'X-Publisher-Key':el('publisherKey').value}});
+  const response=await fetch(connect?'/api/onedrive':'/api/refresh',{method:'POST',headers:{Authorization:'Bearer '+password,'X-Publisher-Key':el('publisherKey').value}});
   const result=await response.json();if(!response.ok)throw Error(result.error);
   if(connect){location.assign(result.url);return}
   show(await api());status.textContent=(result.unchanged?'Already current':'Updated')+' through '+dateLabel(result.latest)+'.';
