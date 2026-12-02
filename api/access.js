@@ -11,7 +11,7 @@ module.exports=async(req,res)=>{
  if(req.method==='GET')return res.json({users:await access.users(),strict:await access.strict()});
  if(body.action==='saveUser')return res.json({user:await access.saveUser(body,actor)});
  if(body.action==='target'){await access.saveTarget(body);return res.json({ok:true})}
- if(body.action==='individualOnly'){if(actor.role!=='admin'||body.confirm!==true)return res.status(403).json({error:'Sign in as an individual administrator and confirm migration.'});await access.redis(['SET',access.prefix+'strict','1']);return res.json({ok:true})}
+ if(body.action==='individualOnly'){if(actor.role!=='admin'||body.confirm!==true)return res.status(403).json({error:'Sign in as an individual administrator and confirm migration.'});if((await access.users()).filter(u=>u.role==='admin'&&!u.disabled).length<2)return res.status(409).json({error:'Create and test a second active administrator before disabling shared access.'});await access.redis(['SET',access.prefix+'strict','1']);return res.json({ok:true})}
  return res.status(400).json({error:'Unknown action.'});
  }catch(e){return res.status(e.status||400).json({error:e.status===429?e.message:/^(Enter |Use |Create |Passwords |Employee |At least |The initial |Target )/.test(e.message)?e.message:'Account or target operation failed. Check storage and try again.'})}
 };

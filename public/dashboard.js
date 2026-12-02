@@ -53,7 +53,7 @@ function activatePage(page,reset=true){
    el('customerStatus').value=page==='buyers'||page==='top'?'yes':page==='nonbuyers'?'no':'';
    if(page!=='customers')el('customerMonth').value=currentMonth();if(page==='top')el('customerSort').value='sales';
    customerPageIndex=0;customerDraw();
- }
+ }else if(customer){customerDraw()}
 }
 for(const e of document.querySelectorAll('[data-page]'))e.onclick=()=>activatePage(e.dataset.page);
 
@@ -109,6 +109,7 @@ function renderCustomers(b){
    const counts={yes:0,no:0,unknown:0};entries.forEach(e=>counts[e.classification]++);
    put('customerCounts',nf.format(entries.length)+' companies · '+nf.format(counts.yes)+' purchased · '+nf.format(counts.no)+' no matched purchase · '+nf.format(counts.unknown)+' unknown');
    const display=activePage==='top'?entries.filter(e=>e.known&&(sort==='dispatch'?e.freq>0:e.hasValue&&e.value>0)).slice(0,20):entries;
+   if(['customers','buyers','nonbuyers','top'].includes(activePage))exportRows(activePage,titles[activePage]||'Company report',['Company','State','Purchase status','Materials','Dispatch count','Recorded sales INR','Salesperson / material','Assigned salesperson','Last matched invoice'],display.map(({c,classification,materials,pairs,last,history,freq,value,hasValue,known})=>[c.name,c.state,classification,materials.join(', '),known?freq:null,known&&hasValue?value/100:null,pairs.join('; '),c.owner||'',last||'']),[el('customerCoverage').textContent]);
    const pageSize=50,pages=Math.max(1,Math.ceil(display.length/pageSize));customerPageIndex=Math.min(customerPageIndex,pages-1);
    const table=el('customerRows');table.replaceChildren();
    for(const {c,classification,materials,pairs,last,history,freq,value,hasValue,known} of display.slice(customerPageIndex*pageSize,(customerPageIndex+1)*pageSize)){
