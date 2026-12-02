@@ -1,4 +1,5 @@
 const {matches,redis,validate,save,baseline,key,redisURL,redisToken,decodeReport}=require('../lib/store');
+const access=require('../lib/access');
 const masterKey=key+':customer-master';
 function validateMaster(rows){
  if(!Array.isArray(rows)||!rows.length||rows.length>25000)return false;
@@ -12,9 +13,8 @@ function validateMaster(rows){
 module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
   if(!['GET','POST'].includes(req.method))return res.status(405).end();
-  if(!process.env.DASHBOARD_PASSWORD)return res.status(503).json({error:'Set DASHBOARD_PASSWORD in Vercel and redeploy.'});
-  if(!matches(req.headers.authorization,'Bearer '+process.env.DASHBOARD_PASSWORD))return res.status(401).json({error:'Enter the team password.'});
   try{
+    const actor=await access.authenticate(req);if(!actor)return res.status(401).json({error:'Sign in with your employee account or enabled shared password.'});
     if(req.method==='GET'){
       const stored=redisURL&&redisToken?await redis(['GET',key]):null;
       const sync=redisURL&&redisToken?await redis(['GET','rakshith:onedrive:last-check']):null;
@@ -28,9 +28,17 @@ module.exports=async(req,res)=>{
         }catch{regions[region]={configured,ok:false}}
       }
       const master=redisURL&&redisToken?await redis(['GET',masterKey]):null;
-      return res.status(200).json({...stored?decodeReport(stored):baseline,cloudSync:sync?JSON.parse(sync):null,regions,customerMaster:master?JSON.parse(master):null});
+      let report=stored?decodeReport(stored):baseline;
+      let customerMaster=master?JSON.parse(master):null,targets=await access.targets();
+      if(actor.role==='salesperson'){
+        report=access.scoped(report,actor);
+        for(const region of Object.values(regions))region.report=access.scoped(region.report,actor);
+        const own=v=>String(v||'').trim().toUpperCase()===actor.salesperson.trim().toUpperCase();
+        customerMaster=customerMaster?.filter(r=>own(r[2]))||null;targets=targets.filter(r=>own(r[1]));
+      }
+      return res.status(200).json({...report,cloudSync:sync?JSON.parse(sync):null,regions,customerMaster,targets,viewer:actor});
     }
-    if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Publisher key is missing or incorrect.'});
+    if(!await access.canAdmin(req,actor)||!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Publisher key is missing or incorrect.'});
     if(!redisURL||!redisToken)return res.status(503).json({error:'Connect Upstash Redis to enable shared updates.'});
     const book=typeof req.body==='string'?JSON.parse(req.body):req.body;
     if(book&&Object.hasOwn(book,'customerMaster')){

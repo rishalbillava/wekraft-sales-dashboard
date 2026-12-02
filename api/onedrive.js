@@ -1,12 +1,13 @@
 const {randomBytes,createHash}=require('node:crypto');
 const {matches,redis}=require('../lib/store');
+const access=require('../lib/access');
 const {login,scope,callback,token,remember,prefix}=require('../lib/onedrive');
 module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Referrer-Policy','no-referrer');
   try{
     if(req.method==='POST'){
-      if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY))return res.status(403).json({error:'Enter the publisher key.'});
+      if(!matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY)||!await access.canAdmin(req,await access.authenticate(req)))return res.status(403).json({error:'Enter the publisher key.'});
       if(!process.env.MS_CLIENT_ID||!process.env.MS_CLIENT_SECRET||!process.env.ONEDRIVE_SHARE_URL)throw Error();
       const state=randomBytes(32).toString('hex'), verifier=randomBytes(48).toString('base64url');
       const params=new URLSearchParams({client_id:process.env.MS_CLIENT_ID,response_type:'code',redirect_uri:callback(),scope,state,code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});

@@ -1,9 +1,10 @@
 const {matches,redis}=require('../lib/store');
+const access=require('../lib/access');
 const {refresh}=require('../lib/onedrive');
 module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   const cron=req.method==='GET'&&process.env.CRON_SECRET&&matches(req.headers.authorization,'Bearer '+process.env.CRON_SECRET);
-  const manual=req.method==='POST'&&matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY);
+  let manual=false;try{manual=req.method==='POST'&&matches(req.headers['x-publisher-key'],process.env.PUBLISHER_KEY)&&await access.canAdmin(req,await access.authenticate(req))}catch{}
   if(!cron&&!manual)return res.status(403).json({error:'Refresh requires publisher authorization.'});
   const statusKey='rakshith:onedrive:last-check';
   try{
