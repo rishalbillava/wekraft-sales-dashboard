@@ -1,1 +1,36 @@
-{"framework":null,"outputDirectory":"public","functions":{"api/*.js":{"maxDuration":60,"includeFiles":"private/snapshot.json"}},"crons":[{"path":"/api/refresh","schedule":"30 13 * * *"}]}
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 60,
+      "includeFiles": "private/snapshot.json"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/refresh",
+      "schedule": "30 13 * * *"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
+  ]
+}
