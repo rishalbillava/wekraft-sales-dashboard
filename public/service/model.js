@@ -29,9 +29,11 @@ const defs={
  warehouse:{sheet:'Modules at Wareh',title:'Module warehouse',singular:'warehouse record',date:'Undated',description:'Damaged modules at the warehouse, with serial and pallet traceability.',columns:[['product','Item'],['issue','Description'],['quantity','Quantity'],['serial','Serial number'],['remarks','Remarks'],['mail','Mail recorded'],['invoice','Invoice'],['pallet','Pallet ID']]},
  credits:{sheet:'Modules details(CN Issued)',title:'Module outcomes',singular:'module outcome',date:'Undated',description:'Credit notes and other module outcomes. Only explicit CN Issued rows count as credit notes.',columns:[['company','Company'],['id','Case / reference'],['serial','Serial numbers'],['product','Material'],['rawStatus','Sheet remarks'],['status','Dashboard status'],['quantity','CN module quantity'],['invoice','Invoice'],['pallet','Pallet ID']]}
 };
+for(const d of Object.values(defs))d.columns.push(['closureBasis','Status basis']);
+defs.warehouse.columns.push(['status','Dashboard status']);
 function normalize(payload){
  const data={};const rows=n=>payload.sheets[n]?.rows||[];
- function base(type,r,i,o){return {...o,uid:type+'-'+(i+1),type,source:defs[type].sheet,row:i+1,sourceId:text(r[0]),raw:r,date:text(o.date),dateISO:parseDate(o.date),rawStatus:text(o.rawStatus),status:status(o.rawStatus,type)};}
+ function base(type,r,i,o){const source=defs[type].sheet,closure=payload.sheets[source]?.closedRows?.[i+1],sourceClosed=!!closure;return {...o,uid:type+'-'+(i+1),type,source,row:i+1,sourceId:text(r[0]),raw:r,date:text(o.date),dateISO:parseDate(o.date),rawStatus:text(o.rawStatus),sourceClosed,status:sourceClosed?'Closed':status(o.rawStatus,type),closureBasis:sourceClosed?'Green in source sheet · '+closure.cell+' (#'+closure.colour+')':text(o.rawStatus)?'Sheet text · '+text(o.rawStatus):'No closure recorded'};}
  data.log=rows('Service Log').flatMap((r,i)=>i&&meaningful(r[3])?[base('log',r,i,{id:text(r[1])||'LOG · row '+(i+1),date:r[2],company:text(r[3]),location:text(r[4]),product:text(r[5]),capacity:text(r[6]),serial:text(r[9]),issue:text(r[11])||text(r[10])||text(r[13]),action:text(r[13]),l1:text(r[14]),l2:text(r[15]),l3:text(r[16]),rawStatus:r[17],reason:text(r[18]),solved:text(r[19]),centre:text(r[22]),contact:(text(r[3]).match(/(?:\d[\s-]*){10}/)||[])[0]||''})]:[]);
  data.pending=rows('Service Pending').flatMap((r,i)=>i&&meaningful(r[7])&&r[7]!=='Customer name'?[base('pending',r,i,{id:meaningful(r[1])?text(r[1]):'CASE · row '+(i+1),date:r[2],registered:text(r[3]),company:text(r[7]),contact:text(r[8]),product:text(r[4]),capacity:text(r[5]),serial:text(r[6]),issue:text(r[9]),rawStatus:r[10],action:text(r[11]),received:text(r[12]),dispatched:text(r[13]),replacement:text(r[14])})]:[]);
  data.modules=rows('Modules Tracking').flatMap((r,i)=>i&&meaningful(r[1])?[base('modules',r,i,{id:text(r[3])||'MODULE · row '+(i+1),date:r[5],company:text(r[1]),contact:text(r[2]),product:'Solar module',category:text(r[6]),issue:text(r[8])||text(r[7]),quantity:text(r[9]),rawStatus:r[10],received:text(r[13]),credit:text(r[15])})]:[]);
@@ -60,13 +62,13 @@ function issues(data,now=today()){
   const seen=new Map();for(const r of data[type]||[]){
    if(r.date&&!r.dateISO)add(r,'Date needs correction','date');
    if(r.dateISO&&r.dateISO>now)add(r,'Date is in the future','date');
-   if(!r.rawStatus&&['log','pending','modules','replacement','standby'].includes(type))add(r,'Status not recorded','rawStatus','Blank');
+   if(!r.rawStatus&&!r.sourceClosed&&['log','pending','modules','replacement','standby'].includes(type))add(r,'Status not recorded','rawStatus','Blank');
    if(['pending','modules','complaints'].includes(type)&&!meaningful(r.contact))add(r,'Contact not recorded','contact','Blank');
    if(type==='pending'&&!r.date)add(r,'Pending date not recorded','date','Blank');
    if(['pending','replacement','standby'].includes(type)&&!meaningful(r.serial))add(r,'Serial number not recorded','serial','Blank');
    for(const field of ['serial','newSerial','customerSerial'])if(/\d(?:\.\d+)?e[+-]?\d+/i.test(r[field]||''))add(r,'Serial stored in scientific notation',''+field);
    for(const f of ['registered','received','dispatched','solved','uploaded','invoiceDate','repaired'])if(r[f]){const d=parseDate(r[f]);if(!d)add(r,'Date needs correction',f);else if(d>now)add(r,'Date is in the future',f);else if(r.dateISO&&['solved','received','dispatched','uploaded'].includes(f)&&d<r.dateISO)add(r,'Date is before the reported date',f);}
-   if(type==='pending'&&r.dispatched&&!r.rawStatus)add(r,'Dispatch date present; status blank','rawStatus','Blank');
+   if(type==='pending'&&r.dispatched&&!r.rawStatus&&!r.sourceClosed)add(r,'Dispatch date present; status blank','rawStatus','Blank');
    const key=type==='modules'&&meaningful(r.id)&&!r.id.includes('row')?r.id:type==='pending'&&meaningful(r.serial)?r.id+'|'+r.serial:null;
    if(key){if(seen.has(key))add(r,'Repeated case reference: verify source','id');else seen.set(key,true);}
   }
