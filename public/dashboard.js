@@ -35,7 +35,7 @@ function show(b){
  renderDispatch(b);renderRegions(b.regions||{});renderCustomers(b);renderOverall(b);renderIntelligence(b);draw();el('dashboard').hidden=false;el('login').hidden=true;document.body.classList.add('signed-in');activatePage(activePage,false);
 }
 let activePage='executive',customerPageIndex=0,customerDraw=()=>{};
-const titles={executive:'Executive command centre',targets:'Targets & leaderboard',followup:'Customer intelligence',growth:'Growth & smart insights',quality:'Data quality & reconciliation',employees:'Employee access',overview:'Sales overview',overall:'All-region salesperson performance',dispatch:'Daily dispatches',monthly:'Monthly dispatches',customers:'All companies',buyers:'Purchased this month',nonbuyers:'Not purchased this month',top:'Top 20 companies',regions:'Regional sales reports',settings:'Data & synchronization'};
+const titles={'service-overview':"Service overview",'service-log':"Service log",'service-pending':"Pending service cases",'service-modules':"Module tracking",'service-complaints':"Module complaints",'service-replacement':"Replacements",'service-standby':"Service standby stock",'service-warehouse':"Module warehouse",'service-credits':"Module outcomes",'service-quality':"Service data quality",executive:'Executive command centre',targets:'Targets & leaderboard',followup:'Customer intelligence',growth:'Growth & smart insights',quality:'Data quality & reconciliation',employees:'Employee access',overview:'Sales overview',overall:'All-region salesperson performance',dispatch:'Daily dispatches',monthly:'Monthly dispatches',customers:'All companies',buyers:'Purchased this month',nonbuyers:'Not purchased this month',top:'Top 20 companies',regions:'Regional sales reports',settings:'Data & synchronization'};
 const currentMonth=()=>new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date());
 function node(tag,value,parent,cls){const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;if(parent)parent.append(n);return n}
 function bars(parent,items,format=n=>nf.format(n)){
@@ -45,10 +45,11 @@ function bars(parent,items,format=n=>nf.format(n)){
 }
 function makeTable(parent,headers,rows){const wrap=node('div',null,parent,'table-scroll'),table=node('table',null,wrap,'dispatch-table'),head=table.createTHead().insertRow();headers.forEach(x=>{const c=node('th',x,head);c.scope='col'});const body=table.createTBody();for(const r of rows){const tr=body.insertRow();r.forEach(x=>tr.insertCell().textContent=x)}return table}
 function activatePage(page,reset=true){
- if(['settings','employees'].includes(page)&&book?.viewer&&!['admin','legacy'].includes(book.viewer.role))page='executive';activePage=page;const customer=['customers','buyers','nonbuyers','top'].includes(page),view=customer?'customers':page;
+ if(page.startsWith('service-')&&(!book||!['admin','manager','legacy'].includes(book.viewer?.role)))page='executive';
+ if(['settings','employees'].includes(page)&&book?.viewer&&!['admin','legacy'].includes(book.viewer.role))page='executive';activePage=page;const customer=['customers','buyers','nonbuyers','top'].includes(page),view=page.startsWith('service-')?'service':customer?'customers':page;
  for(const e of document.querySelectorAll('[data-view]'))e.hidden=e.dataset.view!==view;
  for(const e of document.querySelectorAll('[data-page]')){e.classList.toggle('active',e.dataset.page===page);if(e.dataset.page===page)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')}
- put('pageTitle',titles[page]);if(page==='employees'&&book&&reset)renderEmployees(book);el('customerGraph').hidden=page!=='top';
+ put('pageTitle',titles[page]);window.ServiceWorkspace?.select(page,book?.viewer,password);document.body.classList.toggle('service-active',page.startsWith('service-'));if(page.startsWith('service-'))put('coverage','Service operations · Connected Google Sheets workbook');else if(book)put('coverage','Invoice sales · '+dateLabel(book.first)+' – '+dateLabel(book.last));if(page==='employees'&&book&&reset)renderEmployees(book);el('customerGraph').hidden=page!=='top';
  if(customer&&reset){
    el('customerStatus').value=page==='buyers'||page==='top'?'yes':page==='nonbuyers'?'no':'';
    if(page!=='customers')el('customerMonth').value=currentMonth();if(page==='top')el('customerSort').value='sales';
