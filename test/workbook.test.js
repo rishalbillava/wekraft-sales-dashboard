@@ -61,6 +61,9 @@ test('date beyond worksheet month is rejected',async()=>{
 test('existing worksheet period remains authoritative',async()=>{
   assert.equal((await parse(workbook('05/12/2025'),DOMParser)).last,'2026-12-05');
 });
+test('existing five-digit year typo retains worksheet-year handling',async()=>{
+  assert.equal((await parse(workbook('27.05.20206',{sheet:'May-2026',row:691}),DOMParser)).last,'2026-05-27');
+});
 test('ambiguous numeric dates retain Indian day/month order',async()=>{
   assert.equal((await parse(workbook('04/05/2026'),DOMParser)).last,'2026-12-04');
 });

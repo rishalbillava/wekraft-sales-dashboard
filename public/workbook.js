@@ -45,10 +45,13 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
       return values;
     });
   }
-  function dateParts(value){
+  function dateParts(value,invoiceYear=null){
     const t=String(value??'').trim().replace(/\s+/g,' ');
     const fail=()=>{throw Error('Unrecognized date: '+t)};
     function checked(day,month,year){
+      // Historical invoice tabs contain five-digit year typos. Keep their
+      // established worksheet-year handling; dispatch dates have no such override.
+      if(year>9999&&invoiceYear!==null)year=invoiceYear;
       const d=new Date(Date.UTC(year,month-1,day));
       if(year<1900||year>9999||d.getUTCFullYear()!==year||d.getUTCMonth()+1!==month||d.getUTCDate()!==day)fail();
       return [day,month,year];
@@ -64,7 +67,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
     const text=t.replace(/[T ](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s?[AP]M|Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/i,'');
     let m=text.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
     if(m)return checked(+m[3],+m[2],+m[1]);
-    m=text.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2}|\d{4})$/);
+    m=text.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2}|\d{4,5})$/);
     if(m)return checked(+m[1],+m[2],+m[3]<100?2000+(+m[3]):+m[3]);
     m=text.match(/^(\d{1,2})[- /]([a-z]+)[- /](\d{2}|\d{4})$/i);
     if(m){
@@ -140,7 +143,7 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         if(!normalize(r[4])&&!(normalize(r[2])&&r[5]!=null))continue;
         let day;
         try{
-          [day]=dateParts(r[1]);
+          [day]=dateParts(r[1],+match[2]);
           if(day>new Date(Date.UTC(+match[2],month,0)).getUTCDate())throw Error('Invalid invoice day');
         }catch{
           const cell=(r===original?'B':'P')+original.sheetRow;
