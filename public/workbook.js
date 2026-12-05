@@ -41,16 +41,39 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
         if(type==='inlineStr')values[col-1]=nodes(cell,'t').map(n=>n.textContent).join('');
         else if(v!=null) values[col-1]=type==='s'?strings[Number(v)]:v;
       }
+      values.sheetRow=Number(row.getAttribute('r'));
       return values;
     });
   }
   function dateParts(value){
-    const t=String(value??'').trim();if(/^\d+(\.\d+)?$/.test(t)){
-      const d=new Date(Date.UTC(date1904?1904:1899,date1904?0:11,date1904?1:30)+Math.floor(Number(t))*86400000);
-      return [d.getUTCDate(),d.getUTCMonth()+1,d.getUTCFullYear()];
+    const t=String(value??'').trim().replace(/\s+/g,' ');
+    const fail=()=>{throw Error('Unrecognized date: '+t)};
+    function checked(day,month,year){
+      const d=new Date(Date.UTC(year,month-1,day));
+      if(year<1900||year>9999||d.getUTCFullYear()!==year||d.getUTCMonth()+1!==month||d.getUTCDate()!==day)fail();
+      return [day,month,year];
     }
-    const m=t.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,5})$/);if(m)return [+m[1],+m[2],+m[3]<100?2000+(+m[3]):+m[3]];
-    throw Error('Unrecognized date: '+t);
+    if(/^\d+(\.\d+)?$/.test(t)){
+      const serial=Math.floor(Number(t));
+      // Excel's 1900 calendar includes a fictitious leap day at serial 60.
+      if(!Number.isSafeInteger(serial)||serial<(date1904?0:1)||(!date1904&&serial===60))fail();
+      const d=new Date(Date.UTC(date1904?1904:1899,date1904?0:11,date1904?1:31)+(serial-(!date1904&&serial>60?1:0))*86400000);
+      return checked(d.getUTCDate(),d.getUTCMonth()+1,d.getUTCFullYear());
+    }
+    // Strip a valid time suffix without converting the invoice's calendar day.
+    const text=t.replace(/[T ](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s?[AP]M|Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/i,'');
+    let m=text.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+    if(m)return checked(+m[3],+m[2],+m[1]);
+    m=text.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2}|\d{4})$/);
+    if(m)return checked(+m[1],+m[2],+m[3]<100?2000+(+m[3]):+m[3]);
+    m=text.match(/^(\d{1,2})[- /]([a-z]+)[- /](\d{2}|\d{4})$/i);
+    if(m){
+      const month=names.indexOf(m[2].slice(0,3).toLowerCase())+1;
+      const full=['january','february','march','april','may','june','july','august','september','october','november','december'][month-1];
+      if(m[2].toLowerCase()!==names[month-1]&&m[2].toLowerCase()!==full)fail();
+      return checked(+m[1],month,+m[3]<100?2000+(+m[3]):+m[3]);
+    }
+    fail();
   }
   const pad=n=>String(n).padStart(2,'0');
   function amount(v){
@@ -115,7 +138,15 @@ async function readSalesWorkbook(file, Parser = DOMParser) {
       const blocks=[original];if(period==='2025-05'&&original[18])blocks.push(original.slice(14));
       for(const r of blocks){
         if(!normalize(r[4])&&!(normalize(r[2])&&r[5]!=null))continue;
-        const [day]=dateParts(r[1]);if(day<1||day>new Date(+match[2],month,0).getDate())throw Error('Invalid invoice day in '+name);
+        let day;
+        try{
+          [day]=dateParts(r[1]);
+          if(day>new Date(Date.UTC(+match[2],month,0)).getUTCDate())throw Error('Invalid invoice day');
+        }catch{
+          const cell=(r===original?'B':'P')+original.sheetRow;
+          const value=String(r[1]??'').trim().replace(/\s+/g,' ').slice(0,80);
+          throw Error('Invalid invoice date in "'+name+'", cell '+cell+': '+(value?JSON.stringify(value):'blank')+'. Enter a valid date such as 05/12/2026 (DD/MM/YYYY).');
+        }
         const date=period+'-'+pad(day),paise=amount(r[5]),rawSeller=seller<0?'':normalize(r[seller]);
         let product=normalize(r[3]);product=({MODULE:'Module',MODULES:'Module',INVERTER:'Inverter'})[product]||product||'Unspecified';
         const sig=JSON.stringify([date,normalize(r[2]),product,normalize(r[4]),paise,rawSeller,r[6],r[7],r[8]]);
